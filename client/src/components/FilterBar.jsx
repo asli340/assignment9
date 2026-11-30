@@ -1,94 +1,144 @@
-const GENRE_OPTIONS = [
+const GENRES = [
+  "",
   "fiction",
   "non-fiction",
   "sci-fi",
   "fantasy",
   "biography",
   "history",
-  "technical",
+  "other",
 ];
 
-export default function FilterBar({ filters, onFilterChange, onReset }) {
-  const handleChange = (field, value) => {
-    onFilterChange(field, value);
-  };
+export default function FilterBar({
+  authors,
+  filters,
+  onChangeFilter,
+  onResetFilters,
+  onDeleteAuthor,
+}) {
+  const selectedAuthor = authors.find((a) => a.id === filters.author);
 
   return (
-    <section className="panel filter-bar" aria-label="Filter and sort books">
-      <div className="filter-grid">
-        <div className="field">
-          <label htmlFor="search-q">Search (Title or Author)</label>
-          <input
-            id="search-q"
-            type="search"
-            placeholder="e.g. Dune, Herbert..."
-            value={filters.q}
-            onChange={(e) => handleChange("q", e.target.value)}
-          />
-        </div>
+    <section className="card">
+      <div className="section-header">
+        <h2>Filter &amp; Sort</h2>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={onResetFilters}
+        >
+          Reset Filters
+        </button>
+      </div>
 
-        <div className="field">
-          <label htmlFor="filter-genre">Genre</label>
+      <div className="filter-grid">
+        <label className="field">
+          <span>Search Title</span>
+          <input
+            type="text"
+            placeholder="Search by title..."
+            value={filters.q}
+            onChange={(e) => onChangeFilter("q", e.target.value)}
+          />
+        </label>
+
+        <label className="field">
+          <span>Author</span>
           <select
-            id="filter-genre"
+            value={filters.author}
+            onChange={(e) => onChangeFilter("author", e.target.value)}
+          >
+            <option value="">All authors</option>
+            {authors.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="field">
+          <span>Genre</span>
+          <select
             value={filters.genre}
-            onChange={(e) => handleChange("genre", e.target.value)}
+            onChange={(e) => onChangeFilter("genre", e.target.value)}
           >
             <option value="">All genres</option>
-            {GENRE_OPTIONS.map((g) => (
+            {GENRES.filter(Boolean).map((g) => (
               <option key={g} value={g}>
                 {g}
               </option>
             ))}
           </select>
-        </div>
+        </label>
 
-        <div className="field">
-          <label htmlFor="filter-read">Status</label>
+        <label className="field">
+          <span>Status</span>
           <select
-            id="filter-read"
             value={filters.read}
-            onChange={(e) => handleChange("read", e.target.value)}
+            onChange={(e) => onChangeFilter("read", e.target.value)}
           >
             <option value="">All</option>
             <option value="true">Read</option>
             <option value="false">Unread</option>
           </select>
-        </div>
+        </label>
 
-        <div className="field">
-          <label htmlFor="sort-by">Sort By</label>
+        <label className="field">
+          <span>Tag</span>
+          <input
+            type="text"
+            placeholder="e.g. sci-fi"
+            value={filters.tag}
+            onChange={(e) => onChangeFilter("tag", e.target.value)}
+          />
+        </label>
+
+        <label className="field">
+          <span>Sort By</span>
           <select
-            id="sort-by"
             value={filters.sort}
-            onChange={(e) => handleChange("sort", e.target.value)}
+            onChange={(e) => onChangeFilter("sort", e.target.value)}
           >
-            <option value="id">ID</option>
-            <option value="title">Title</option>
-            <option value="author">Author</option>
-            <option value="year">Year</option>
-            <option value="rating">Rating</option>
+            <option value="">Default</option>
+            <option value="-year">Year (Newest)</option>
+            <option value="year">Year (Oldest)</option>
+            <option value="title">Title (A–Z)</option>
+            <option value="-title">Title (Z–A)</option>
+            <option value="-rating">Rating (High–Low)</option>
+            <option value="rating">Rating (Low–High)</option>
           </select>
-        </div>
+        </label>
 
-        <div className="field">
-          <label htmlFor="sort-order">Order</label>
+        <label className="field">
+          <span>Per Page</span>
           <select
-            id="sort-order"
-            value={filters.order}
-            onChange={(e) => handleChange("order", e.target.value)}
+            value={filters.limit}
+            onChange={(e) => onChangeFilter("limit", Number(e.target.value))}
           >
-            <option value="asc">Ascending</option>
-            <option value="desc">Descending</option>
+            <option value={5}>5</option>
+            <option value={10}>10</option>
+            <option value={20}>20</option>
           </select>
-        </div>
+        </label>
       </div>
 
-      <div className="filter-actions">
-        <button type="button" className="btn btn-secondary" onClick={onReset}>
-          Reset Filters
-        </button>
-      </div>
+      {selectedAuthor && (
+        <div className="author-bar">
+          <span>
+            Selected Author: <strong>{selectedAuthor.name}</strong>
+            {selectedAuthor.country ? ` (${selectedAuthor.country})` : ""}
+            {selectedAuthor.birthYear ? `, b. ${selectedAuthor.birthYear}` : ""}
+          </span>
+          <button
+            type="button"
+            className="btn-danger"
+            onClick={() => onDeleteAuthor(selectedAuthor.id)}
+          >
+            Delete Author
+          </button>
+        </div>
+      )}
     </section>
   );
 }
