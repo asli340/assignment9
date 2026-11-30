@@ -1,209 +1,206 @@
-import { useState, useEffect, useCallback } from "react";
-import {
-  fetchBooks,
-  fetchStats,
-  createBook,
-  updateBook,
-  patchBook,
-  deleteBook,
-} from "./api/books.js";
-import StatsPanel from "./components/StatsPanel.jsx";
-import FilterBar from "./components/FilterBar.jsx";
+import { useCallback, useEffect, useState } from "react";
+import { createAuthor, deleteAuthor, fetchAuthors } from "./api/authors.js";
+import { createBook, deleteBook, fetchBooks, fetchStats, updateBook } from "./api/books.js";
 import BookForm from "./components/BookForm.jsx";
 import BookList from "./components/BookList.jsx";
+import FilterBar from "./components/FilterBar.jsx";
+import StatsPanel from "./components/StatsPanel.jsx";
 
 const DEFAULT_FILTERS = {
   q: "",
+  author: "",
   genre: "",
   read: "",
-  sort: "id",
-  order: "asc",
+  tag: "",
+  sort: "",
+  page: 1,
+  limit: 5,
 };
 
 export default function App() {
+  const [authors, setAuthors] = useState([]);
   const [books, setBooks] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
   const [stats, setStats] = useState(null);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [busyId, setBusyId] = useState(null);
   const [editingBook, setEditingBook] = useState(null);
-  const [errorMessage, setErrorMessage] = useState("");
-  const [statusMessage, setStatusMessage] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [bannerError, setBannerError] = useState(null);
 
-  const loadData = useCallback(async (activeFilters, signal) => {
-    setLoading(true);
-    setErrorMessage("");
-    try {
-      const [booksData, statsData] = await Promise.all([
-        fetchBooks(activeFilters, signal),
-        fetchStats(signal),
-      ]);
-      setBooks(booksData);
-      setStats(statsData);
-    } catch (err) {
-      if (err.name === "AbortError") return;
-      setErrorMessage(
-        err.message || "Failed to load reading list. Is the backend server running?"
-      );
-    } finally {
-      if (!signal?.aborted) {
-        setLoading(false);
-      }
-    }
+  const loadAuthors = useCallback(async () => {
+    const list = await fetchAuthors();
+    setAuthors(list);
   }, []);
 
+  const loadBooksAndStats = useCallback(async () => {
+    setLoading(true);
+    setBannerError(null);
+    try {
+      const [{ items, totalCount: count }, statsData] = await Promise.all([
+        fetchBooks(filters),
+        fetchStats(),
+      ]);
+      setBooks(items);
+      setTotalCount(count);
+      setStats(statsData);
+    } catch (err) {
+      setBannerError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [filters]);
+
   useEffect(() => {
-    const controller = new AbortController();
-    loadData(filters, controller.signal);
-    return () => controller.abort();
-  }, [filters, loadData]);
+    loadAuthors().catch((err) => setBannerError(err.message));
+  }, [loadAuthors]);
 
-  const handleFilterChange = (field, value) => {
-    setFilters((prev) => ({ ...prev, [field]: value }));
-  };
+  useEffect(() => {
+    loadBooksAndStats();
+  }, [loadBooksAndStats]);
 
-  const handleResetFilters = () => {
+  function handleChangeFilter(key, value) {
+    setFilters((prev) => ({
+      ...prev,
+      [key]: value,
+      page: key === "page" ? value : 1,
+    }));
+  }
+
+  function handleResetFilters() {
     setFilters(DEFAULT_FILTERS);
-  };
+  }
 
-  const handleFormSubmit = async (payload, editId) => {
-    setSubmitting(true);
-    setErrorMessage("");
-    setStatusMessage("");
+  async function handleCreateAuthor(payload) {
+    const created = await createAuthor(payload);
+    await loadAuthors();
+    return created;
+  }
+
+  async function handleDeleteAuthor(authorId) {
+    setBannerError(null);
     try {
-      if (editId) {
-        await updateBook(editId, payload);
-        setEditingBook(null);
-        setStatusMessage(`Updated "${payload.title}".`);
+      await deleteAuthor(authorId);
+      await loadAuthors();
+      setFilters((prev) => ({
+        ...prev,
+        author: prev.author === authorId ? "" : prev.author,
+        page: 1,
+      }));
+    } catch (err) {
+      setBannerError(err.message);
+    }
+  }
+
+  async function handleSaveBook(payload, bookId) {
+    if (bookId) {
+      await updateBook(bookId, payload);
+      setEditingBook(null);
+    } else {
+      await createBook(payload);
+    }
+    await loadBooksAndStats();
+  }
+
+  async function handleToggleRead(book) {
+    setBannerError(null);
+    try {
+      await updateBook(book.id, { read: !book.read });
+      await loadBooksAndStats();
+    } catch (err) {
+      setBannerError(err.message);
+    }
+  }
+
+  async function handleDeleteBook(bookId) {
+    setBannerError(null);
+    try {
+      await deleteBook(bookId);
+      if (editingBook?.id === bookId) setEditingBook(null);
+      if (books.length === 1 && filters.page > 1) {
+        setFilters((prev) => ({ ...prev, page: prev.page - 1 }));
       } else {
-        await createBook(payload);
-        setStatusMessage(`Added "${payload.title}" to your reading list.`);
+        await loadBooksAndStats();
       }
-      await loadData(filters);
-      return true;
     } catch (err) {
-      setErrorMessage(err.message || "Could not save book.");
-      return false;
-    } finally {
-      setSubmitting(false);
+      setBannerError(err.message);
     }
-  };
+  }
 
-  const handleToggleRead = async (book) => {
-    setBusyId(book.id);
-    setErrorMessage("");
-    setStatusMessage("");
-    try {
-      const nextRead = !book.read;
-      const patchPayload = nextRead
-        ? { read: true }
-        : { read: false, rating: null };
-      await patchBook(book.id, patchPayload);
-      if (editingBook && editingBook.id === book.id) {
-        setEditingBook(null);
-      }
-      await loadData(filters);
-    } catch (err) {
-      setErrorMessage(err.message || "Failed to update read status.");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleRate = async (id, rating) => {
-    setBusyId(id);
-    setErrorMessage("");
-    setStatusMessage("");
-    try {
-      await patchBook(id, { rating });
-      await loadData(filters);
-    } catch (err) {
-      setErrorMessage(err.message || "Failed to update rating.");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleDelete = async (book) => {
-    setBusyId(book.id);
-    setErrorMessage("");
-    setStatusMessage("");
-    try {
-      await deleteBook(book.id);
-      if (editingBook && editingBook.id === book.id) {
-        setEditingBook(null);
-      }
-      setStatusMessage(`Deleted "${book.title}".`);
-      await loadData(filters);
-    } catch (err) {
-      setErrorMessage(err.message || "Failed to delete book.");
-    } finally {
-      setBusyId(null);
-    }
-  };
+  const totalPages = Math.max(1, Math.ceil(totalCount / filters.limit));
+  const startIdx = totalCount === 0 ? 0 : (filters.page - 1) * filters.limit + 1;
+  const endIdx = Math.min(filters.page * filters.limit, totalCount);
 
   return (
     <div className="app-shell">
       <header className="app-header">
-        <h1>Reading List Manager</h1>
-        <p className="subtitle">
-          Track books, filter by genre or status, and rate what you have read.
-        </p>
+        <h1>Reading List</h1>
+        <p className="subtitle">MongoDB + Mongoose &middot; Authors, Books, Tags &amp; Pagination</p>
       </header>
 
+      {bannerError && (
+        <div className="alert error" role="alert">
+          <span>{bannerError}</span>
+          <button type="button" className="btn-link" onClick={() => setBannerError(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
       <main className="app-main">
-        {errorMessage && (
-          <div className="alert alert-error" role="alert">
-            <span>{errorMessage}</span>
-            <button
-              type="button"
-              className="btn-dismiss"
-              onClick={() => setErrorMessage("")}
-              aria-label="Dismiss error"
-            >
-              ×
-            </button>
-          </div>
-        )}
-
-        {statusMessage && (
-          <div className="alert alert-success" role="status">
-            <span>{statusMessage}</span>
-            <button
-              type="button"
-              className="btn-dismiss"
-              onClick={() => setStatusMessage("")}
-              aria-label="Dismiss message"
-            >
-              ×
-            </button>
-          </div>
-        )}
-
-        <StatsPanel stats={stats} loading={loading} />
-
+        <StatsPanel stats={stats} />
         <BookForm
+          authors={authors}
           editingBook={editingBook}
-          onSubmit={handleFormSubmit}
+          onSaveBook={handleSaveBook}
           onCancelEdit={() => setEditingBook(null)}
-          submitting={submitting}
+          onCreateAuthor={handleCreateAuthor}
+        />
+        <FilterBar
+          authors={authors}
+          filters={filters}
+          onChangeFilter={handleChangeFilter}
+          onResetFilters={handleResetFilters}
+          onDeleteAuthor={handleDeleteAuthor}
         />
 
-        <FilterBar
-          filters={filters}
-          onFilterChange={handleFilterChange}
-          onReset={handleResetFilters}
-        />
+        <div className="pagination-bar card">
+          <span className="muted">
+            Showing <strong>{startIdx}</strong>&ndash;<strong>{endIdx}</strong> of{" "}
+            <strong>{totalCount}</strong> books
+          </span>
+          <div className="pagination-controls">
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={filters.page <= 1}
+              onClick={() => handleChangeFilter("page", filters.page - 1)}
+            >
+              Previous
+            </button>
+            <span>
+              Page <strong>{filters.page}</strong> of <strong>{totalPages}</strong>
+            </span>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={filters.page >= totalPages}
+              onClick={() => handleChangeFilter("page", filters.page + 1)}
+            >
+              Next
+            </button>
+          </div>
+        </div>
 
         <BookList
           books={books}
           loading={loading}
-          busyId={busyId}
           onToggleRead={handleToggleRead}
-          onRate={handleRate}
-          onEdit={(book) => setEditingBook(book)}
-          onDelete={handleDelete}
+          onEdit={(book) => {
+            setEditingBook(book);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          onDelete={handleDeleteBook}
+          onTagClick={(tag) => handleChangeFilter("tag", tag)}
         />
       </main>
     </div>
