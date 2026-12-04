@@ -1,23 +1,43 @@
 import mongoose from "mongoose";
+import bcrypt from "bcrypt";
+import User from "./models/User.js";
 import Author from "./models/Author.js";
 import Book from "./models/Book.js";
 
 const MONGODB_URI =
   process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/readinglist";
+const SEED_PASSWORD = process.env.SEED_PASSWORD;
+const BCRYPT_ROUNDS = 12;
 
 async function seed() {
-  try {
-    await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
-    await Author.init();
-    await Book.init();
+  if (!SEED_PASSWORD || SEED_PASSWORD.length < 8) {
+    console.error(
+      "SEED_PASSWORD environment variable is required and must be at least 8 characters."
+    );
+    process.exit(1);
+  }
 
-    await Book.deleteMany({});
-    await Author.deleteMany({});
+  try {
+    await mongoose.connect(MONGODB_URI);
+    await Promise.all([User.init(), Author.init(), Book.init()]);
+
+    await Promise.all([
+      Book.deleteMany({}),
+      Author.deleteMany({}),
+      User.deleteMany({}),
+    ]);
+
+    const passwordHash = await bcrypt.hash(SEED_PASSWORD, BCRYPT_ROUNDS);
+
+    const [alice, bob] = await User.insertMany([
+      { email: "alice@example.com", passwordHash, role: "user" },
+      { email: "bob@example.com", passwordHash, role: "user" },
+    ]);
 
     const authors = await Author.insertMany([
       { name: "Frank Herbert", born: 1920 },
       { name: "Ursula K. Le Guin", born: 1929 },
-      { name: "Carl Sagan", born: 1934 },
+      { name: "Isaac Asimov", born: 1920 },
       { name: "Yuval Noah Harari", born: 1976 },
       { name: "Andy Weir", born: 1972 },
     ]);
@@ -26,6 +46,7 @@ async function seed() {
 
     await Book.insertMany([
       {
+        owner: alice._id,
         title: "Dune",
         author: byName["Frank Herbert"],
         year: 1965,
@@ -35,6 +56,7 @@ async function seed() {
         tags: ["classic", "space", "desert"],
       },
       {
+        owner: alice._id,
         title: "Dune Messiah",
         author: byName["Frank Herbert"],
         year: 1969,
@@ -44,6 +66,7 @@ async function seed() {
         tags: ["sequel", "classic"],
       },
       {
+        owner: alice._id,
         title: "The Left Hand of Darkness",
         author: byName["Ursula K. Le Guin"],
         year: 1969,
@@ -53,34 +76,38 @@ async function seed() {
         tags: ["hugo-winner", "classic"],
       },
       {
+        owner: alice._id,
         title: "The Dispossessed",
         author: byName["Ursula K. Le Guin"],
         year: 1974,
         genre: "fiction",
         read: false,
         rating: null,
-        tags: ["utopia"],
+        tags: ["philosophy", "sci-fi"],
       },
       {
-        title: "Cosmos",
-        author: byName["Carl Sagan"],
-        year: 1980,
+        owner: bob._id,
+        title: "Foundation",
+        author: byName["Isaac Asimov"],
+        year: 1951,
         genre: "science",
         read: true,
         rating: 5,
-        tags: ["astronomy", "physics", "favorite"],
+        tags: ["classic", "galactic"],
       },
       {
-        title: "The Demon-Haunted World",
-        author: byName["Carl Sagan"],
-        year: 1995,
+        owner: bob._id,
+        title: "I, Robot",
+        author: byName["Isaac Asimov"],
+        year: 1950,
         genre: "science",
         read: false,
         rating: null,
-        tags: ["skepticism"],
+        tags: ["robots", "short-stories"],
       },
       {
-        title: "Sapiens: A Brief History of Humankind",
+        owner: bob._id,
+        title: "Sapiens",
         author: byName["Yuval Noah Harari"],
         year: 2011,
         genre: "history",
@@ -89,6 +116,7 @@ async function seed() {
         tags: ["anthropology", "bestseller"],
       },
       {
+        owner: bob._id,
         title: "Homo Deus",
         author: byName["Yuval Noah Harari"],
         year: 2015,
@@ -98,6 +126,7 @@ async function seed() {
         tags: ["future"],
       },
       {
+        owner: bob._id,
         title: "Project Hail Mary",
         author: byName["Andy Weir"],
         year: 2021,
@@ -108,7 +137,7 @@ async function seed() {
       },
     ]);
 
-    console.log("Seed completed: 5 authors and 9 books inserted.");
+    console.log("Seed completed: 2 users, 5 authors, and 9 books inserted.");
   } catch (err) {
     console.error("Seed failed:", err);
     process.exitCode = 1;
