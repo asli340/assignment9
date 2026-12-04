@@ -1,12 +1,11 @@
 export function applyToJSON(schema) {
   schema.set("toJSON", {
-    virtuals: false,
+    virtuals: true,
     versionKey: false,
     transform(_doc, ret) {
-      if (ret._id !== undefined) {
-        ret.id = String(ret._id);
-        delete ret._id;
-      }
+      ret.id = ret._id.toString();
+      delete ret._id;
+      delete ret.passwordHash;
       return ret;
     },
   });
