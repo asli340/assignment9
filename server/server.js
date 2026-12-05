@@ -3,6 +3,9 @@ import express from "express";
 import mongoose from "mongoose";
 import Author from "./models/Author.js";
 import Book from "./models/Book.js";
+import User from "./models/User.js";
+import { authenticate } from "./middleware/auth.js";
+import authRouter from "./routes/auth.js";
 import authorsRouter from "./routes/authors.js";
 import booksRouter from "./routes/books.js";
 
@@ -10,13 +13,22 @@ const PORT = Number(process.env.PORT) || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
 const MONGODB_URI =
   process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/readinglist";
+const JWT_SECRET = process.env.JWT_SECRET;
+
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  console.error(
+    "Fatal: JWT_SECRET environment variable must be set and at least 32 characters long."
+  );
+  process.exit(1);
+}
 
 const app = express();
 
 app.use(
   cors({
     origin: CLIENT_ORIGIN,
-    exposedHeaders: ["X-Total-Count", "Location"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+    exposedHeaders: ["X-Total-Count", "Location", "WWW-Authenticate"],
   })
 );
 
@@ -33,9 +45,13 @@ app.get("/api/health", (_req, res) => {
   return res.status(200).json({ status: "ok" });
 });
 
-app.get("/api/stats", async (_req, res, next) => {
+app.get("/api/stats", authenticate, async (req, res, next) => {
   try {
+    const matchStage =
+      req.user.role === "admin" ? {} : { owner: req.user._id };
+
     const [result] = await Book.aggregate([
+      { $match: matchStage },
       {
         $facet: {
           totals: [
@@ -91,6 +107,7 @@ app.get("/api/stats", async (_req, res, next) => {
   }
 });
 
+app.use("/api/auth", authRouter);
 app.use("/api/authors", authorsRouter);
 app.use("/api/books", booksRouter);
 
@@ -108,7 +125,7 @@ async function start() {
     await mongoose.connect(MONGODB_URI, {
       serverSelectionTimeoutMS: 5000,
     });
-    await Promise.all([Author.init(), Book.init()]);
+    await Promise.all([User.init(), Author.init(), Book.init()]);
 
     app.listen(PORT, () => {
       console.log(`Server listening on http://localhost:${PORT}`);
