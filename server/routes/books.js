@@ -1,69 +1,90 @@
 import { Router } from "express";
 import Author from "../models/Author.js";
-import Book, { ALLOWED_GENRES } from "../models/Book.js";
+import Book from "../models/Book.js";
+import { authenticate } from "../middleware/auth.js";
 import { handleDbError, isValidId } from "../utils/errorHandler.js";
 
 const router = Router();
 
 const ALLOWED_SORT_FIELDS = ["title", "year", "rating", "createdAt"];
-const ALLOWED_ORDERS = ["asc", "desc"];
-
-function escapeRegex(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
+const DEFAULT_LIMIT = 10;
+const MAX_LIMIT = 100;
 
 function getSingleParam(query, key) {
-  const val = query[key];
-  if (val === undefined) return { present: false, value: undefined };
-  if (Array.isArray(val) || typeof val !== "string") {
+  if (!(key in query)) {
+    return { present: false };
+  }
+  const raw = query[key];
+  if (typeof raw !== "string") {
     return { present: true, invalid: true };
   }
-  return { present: true, value: val };
+  return { present: true, invalid: false, value: raw };
 }
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function canAccessBook(book, user) {
+  if (!book || !user) return false;
+  if (user.role === "admin") return true;
+  const ownerId =
+    book.owner && typeof book.owner === "object" && book.owner._id
+      ? book.owner._id.toString()
+      : book.owner?.toString();
+  return ownerId === user._id.toString();
+}
+
+async function verifyAuthorExists(authorId) {
+  if (authorId === undefined || authorId === null || authorId === "") {
+    return { ok: true };
+  }
+  if (!isValidId(authorId)) {
+    return { ok: false, message: "Invalid author id" };
+  }
+  const exists = await Author.exists({ _id: authorId });
+  if (!exists) {
+    return { ok: false, message: "Author does not exist" };
+  }
+  return { ok: true };
+}
+
+router.use(authenticate);
 
 router.get("/", async (req, res, next) => {
   try {
-    const allowedKeys = new Set([
-      "genre",
-      "read",
-      "author",
-      "tag",
-      "q",
-      "sort",
-      "order",
-      "limit",
-      "page",
-    ]);
-
-    for (const key of Object.keys(req.query)) {
-      if (!allowedKeys.has(key)) {
-        return res.status(400).json({ error: `Unknown query parameter: ${key}` });
-      }
-    }
-
     const filter = {};
 
-    const genreParam = getSingleParam(req.query, "genre");
-    if (genreParam.present) {
-      if (genreParam.invalid || !ALLOWED_GENRES.includes(genreParam.value)) {
-        return res.status(400).json({
-          error: `Invalid genre. Must be one of: ${ALLOWED_GENRES.join(", ")}`,
-        });
+    if (req.user.role === "admin") {
+      const ownerParam = getSingleParam(req.query, "owner");
+      if (ownerParam.present) {
+        if (ownerParam.invalid || !isValidId(ownerParam.value)) {
+          return res.status(400).json({
+            error: "Invalid owner parameter. Must be a valid user id",
+          });
+        }
+        filter.owner = ownerParam.value;
       }
-      filter.genre = genreParam.value;
+    } else {
+      filter.owner = req.user._id;
     }
 
     const readParam = getSingleParam(req.query, "read");
     if (readParam.present) {
-      if (
-        readParam.invalid ||
-        (readParam.value !== "true" && readParam.value !== "false")
-      ) {
+      if (readParam.invalid || (readParam.value !== "true" && readParam.value !== "false")) {
         return res.status(400).json({
           error: "Invalid read parameter. Must be 'true' or 'false'",
         });
       }
       filter.read = readParam.value === "true";
+    }
+
+    const genreParam = getSingleParam(req.query, "genre");
+    if (genreParam.present) {
+      if (genreParam.invalid || genreParam.value.trim().length === 0) {
+        return res.status(400).json({ error: "Invalid genre parameter" });
+      }
+      filter.genre = genreParam.value.trim();
     }
 
     const authorParam = getSingleParam(req.query, "author");
@@ -79,9 +100,7 @@ router.get("/", async (req, res, next) => {
     const tagParam = getSingleParam(req.query, "tag");
     if (tagParam.present) {
       if (tagParam.invalid || tagParam.value.trim().length === 0) {
-        return res.status(400).json({
-          error: "Invalid tag parameter",
-        });
+        return res.status(400).json({ error: "Invalid tag parameter" });
       }
       filter.tags = tagParam.value.trim().toLowerCase();
     }
@@ -108,29 +127,29 @@ router.get("/", async (req, res, next) => {
       sortField = sortParam.value;
     }
 
-    let orderDir = 1;
+    let orderDir = sortField === "createdAt" ? -1 : 1;
     const orderParam = getSingleParam(req.query, "order");
     if (orderParam.present) {
-      if (orderParam.invalid || !ALLOWED_ORDERS.includes(orderParam.value)) {
+      if (orderParam.invalid || (orderParam.value !== "asc" && orderParam.value !== "desc")) {
         return res.status(400).json({
           error: "Invalid order parameter. Must be 'asc' or 'desc'",
         });
       }
-      orderDir = orderParam.value === "desc" ? -1 : 1;
+      orderDir = orderParam.value === "asc" ? 1 : -1;
     }
 
-    let limit = 10;
+    let limit = DEFAULT_LIMIT;
     const limitParam = getSingleParam(req.query, "limit");
     if (limitParam.present) {
-      if (limitParam.invalid || !/^\d+$/.test(limitParam.value)) {
-        return res.status(400).json({
-          error: "Invalid limit parameter. Must be an integer between 1 and 50",
-        });
-      }
       const parsedLimit = Number(limitParam.value);
-      if (parsedLimit < 1 || parsedLimit > 50) {
+      if (
+        limitParam.invalid ||
+        !Number.isInteger(parsedLimit) ||
+        parsedLimit < 1 ||
+        parsedLimit > MAX_LIMIT
+      ) {
         return res.status(400).json({
-          error: "Invalid limit parameter. Must be an integer between 1 and 50",
+          error: `Invalid limit parameter. Must be an integer between 1 and ${MAX_LIMIT}`,
         });
       }
       limit = parsedLimit;
@@ -139,15 +158,10 @@ router.get("/", async (req, res, next) => {
     let page = 1;
     const pageParam = getSingleParam(req.query, "page");
     if (pageParam.present) {
-      if (pageParam.invalid || !/^\d+$/.test(pageParam.value)) {
-        return res.status(400).json({
-          error: "Invalid page parameter. Must be a positive integer",
-        });
-      }
       const parsedPage = Number(pageParam.value);
-      if (parsedPage < 1) {
+      if (pageParam.invalid || !Number.isInteger(parsedPage) || parsedPage < 1) {
         return res.status(400).json({
-          error: "Invalid page parameter. Must be a positive integer",
+          error: "Invalid page parameter. Must be an integer >= 1",
         });
       }
       page = parsedPage;
@@ -161,7 +175,8 @@ router.get("/", async (req, res, next) => {
         .sort(sortSpec)
         .skip(skip)
         .limit(limit)
-        .populate("author", "name"),
+        .populate("author", "name")
+        .populate("owner", "email role"),
       Book.countDocuments(filter),
     ]);
 
@@ -179,8 +194,10 @@ router.get("/:id", async (req, res, next) => {
       return res.status(400).json({ error: "Invalid book id" });
     }
 
-    const book = await Book.findById(id).populate("author", "name");
-    if (!book) {
+    const book = await Book.findById(id)
+      .populate("author", "name")
+      .populate("owner", "email role");
+    if (!book || !canAccessBook(book, req.user)) {
       return res.status(404).json({ error: "Book not found" });
     }
 
@@ -190,33 +207,24 @@ router.get("/:id", async (req, res, next) => {
   }
 });
 
-async function verifyAuthorExists(authorId) {
-  if (authorId === undefined || authorId === null || authorId === "") {
-    return { ok: true };
-  }
-  if (!isValidId(authorId)) {
-    return { ok: false, message: "Invalid author id" };
-  }
-  const exists = await Author.exists({ _id: authorId });
-  if (!exists) {
-    return { ok: false, message: "Author does not exist" };
-  }
-  return { ok: true };
-}
-
 router.post("/", async (req, res, next) => {
   try {
     const payload = { ...req.body };
     delete payload.id;
     delete payload._id;
+    delete payload.owner;
 
     const authorCheck = await verifyAuthorExists(payload.author);
     if (!authorCheck.ok) {
       return res.status(400).json({ error: authorCheck.message });
     }
 
-    const book = await Book.create(payload);
+    const book = await Book.create({
+      ...payload,
+      owner: req.user._id,
+    });
     await book.populate("author", "name");
+    await book.populate("owner", "email role");
 
     return res
       .status(201)
@@ -235,13 +243,14 @@ router.put("/:id", async (req, res, next) => {
     }
 
     const book = await Book.findById(id);
-    if (!book) {
+    if (!book || !canAccessBook(book, req.user)) {
       return res.status(404).json({ error: "Book not found" });
     }
 
     const payload = { ...req.body };
     delete payload.id;
     delete payload._id;
+    delete payload.owner;
 
     const authorCheck = await verifyAuthorExists(payload.author);
     if (!authorCheck.ok) {
@@ -258,6 +267,7 @@ router.put("/:id", async (req, res, next) => {
 
     await book.save();
     await book.populate("author", "name");
+    await book.populate("owner", "email role");
 
     return res.status(200).json(book);
   } catch (err) {
@@ -273,13 +283,14 @@ router.patch("/:id", async (req, res, next) => {
     }
 
     const book = await Book.findById(id);
-    if (!book) {
+    if (!book || !canAccessBook(book, req.user)) {
       return res.status(404).json({ error: "Book not found" });
     }
 
     const updates = { ...req.body };
     delete updates.id;
     delete updates._id;
+    delete updates.owner;
 
     if ("author" in updates) {
       const authorCheck = await verifyAuthorExists(updates.author);
@@ -298,6 +309,7 @@ router.patch("/:id", async (req, res, next) => {
 
     await book.save();
     await book.populate("author", "name");
+    await book.populate("owner", "email role");
 
     return res.status(200).json(book);
   } catch (err) {
@@ -312,11 +324,12 @@ router.delete("/:id", async (req, res, next) => {
       return res.status(400).json({ error: "Invalid book id" });
     }
 
-    const book = await Book.findByIdAndDelete(id);
-    if (!book) {
+    const book = await Book.findById(id);
+    if (!book || !canAccessBook(book, req.user)) {
       return res.status(404).json({ error: "Book not found" });
     }
 
+    await book.deleteOne();
     return res.status(204).send();
   } catch (err) {
     return handleDbError(err, res, next);
