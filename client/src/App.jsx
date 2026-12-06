@@ -1,3 +1,8 @@
+import { Navigate, Route, Routes } from "react-router-dom";
+import ProtectedRoute from "./components/ProtectedRoute.jsx";
+import { useAuth } from "./context/AuthContext.jsx";
+import LoginPage from "./pages/LoginPage.jsx";
+import RegisterPage from "./pages/RegisterPage.jsx";
 import { useCallback, useEffect, useState } from "react";
 import { createAuthor, deleteAuthor, fetchAuthors } from "./api/authors.js";
 import { createBook, deleteBook, fetchBooks, fetchStats, updateBook } from "./api/books.js";
@@ -17,7 +22,8 @@ const DEFAULT_FILTERS = {
   limit: 5,
 };
 
-export default function App() {
+function Dashboard() {
+  const { user, isAdmin, logout } = useAuth();
   const [authors, setAuthors] = useState([]);
   const [books, setBooks] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -132,9 +138,20 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <header className="app-header">
-        <h1>Reading List</h1>
-        <p className="subtitle">MongoDB + Mongoose &middot; Authors, Books, Tags &amp; Pagination</p>
+      <header className="app-header header-bar">
+        <div>
+          <h1>Reading List</h1>
+          <p className="subtitle">MongoDB + Mongoose &middot; Authors, Books, Tags &amp; Pagination</p>
+        </div>
+        {user && (
+          <div className="user-controls">
+            <span>{user.email}</span>
+            <span className={`role-badge ${isAdmin ? "admin" : ""}`}>{user.role}</span>
+            <button type="button" className="btn-secondary" onClick={logout}>
+              Sign Out
+            </button>
+          </div>
+        )}
       </header>
 
       {bannerError && (
@@ -154,6 +171,7 @@ export default function App() {
           onSaveBook={handleSaveBook}
           onCancelEdit={() => setEditingBook(null)}
           onCreateAuthor={handleCreateAuthor}
+          isAdmin={isAdmin}
         />
         <FilterBar
           authors={authors}
@@ -161,6 +179,7 @@ export default function App() {
           onChangeFilter={handleChangeFilter}
           onResetFilters={handleResetFilters}
           onDeleteAuthor={handleDeleteAuthor}
+          isAdmin={isAdmin}
         />
 
         <div className="pagination-bar card">
@@ -204,5 +223,24 @@ export default function App() {
         />
       </main>
     </div>
+  );
+}
+
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
+      <Route
+        path="/"
+        element={
+          <ProtectedRoute>
+            <Dashboard />
+          </ProtectedRoute>
+        }
+      />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }

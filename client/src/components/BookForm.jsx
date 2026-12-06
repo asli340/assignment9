@@ -24,6 +24,7 @@ export default function BookForm({
   onSaveBook,
   onCancelEdit,
   onCreateAuthor,
+  isAdmin = false,
 }) {
   const [title, setTitle] = useState("");
   const [authorId, setAuthorId] = useState("");
@@ -178,6 +179,7 @@ export default function BookForm({
           <div className="field">
             <div className="label-row">
               <span>Author *</span>
+            {isAdmin && (
               <button
                 type="button"
                 className="btn-link"
@@ -185,6 +187,7 @@ export default function BookForm({
               >
                 {showNewAuthor ? "Close new author" : "+ New Author"}
               </button>
+            )}
             </div>
             <select
               required
@@ -268,7 +271,7 @@ export default function BookForm({
         </div>
       </form>
 
-      {showNewAuthor && (
+      {isAdmin && showNewAuthor && (
         <form onSubmit={handleQuickAuthorCreate} className="inline-author-box">
           <h3>Create New Author</h3>
           <div className="form-grid">

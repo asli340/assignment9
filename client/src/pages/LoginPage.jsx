@@ -38,7 +38,7 @@ export default function LoginPage() {
         <p className="muted">Access your personal reading list.</p>
 
         {error && (
-          <div className="banner-error" role="alert">
+          <div className="alert error" role="alert">
             {error}
           </div>
         )}

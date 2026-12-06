@@ -53,7 +53,7 @@ export default function RegisterPage() {
         <p className="muted">Start building your own reading list.</p>
 
         {error && (
-          <div className="banner-error" role="alert">
+          <div className="alert error" role="alert">
             {error}
           </div>
         )}

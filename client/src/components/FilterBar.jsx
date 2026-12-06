@@ -15,6 +15,7 @@ export default function FilterBar({
   onChangeFilter,
   onResetFilters,
   onDeleteAuthor,
+  isAdmin = false,
 }) {
   const selectedAuthor = authors.find((a) => a.id === filters.author);
 
@@ -123,7 +124,7 @@ export default function FilterBar({
         </label>
       </div>
 
-      {selectedAuthor && (
+      {selectedAuthor && isAdmin && (
         <div className="author-bar">
           <span>
             Selected Author: <strong>{selectedAuthor.name}</strong>
